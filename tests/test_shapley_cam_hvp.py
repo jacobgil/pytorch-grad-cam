@@ -8,6 +8,8 @@ classifier whose last block is followed only by pooling and a linear head.
 In that geometry the product is absent even if the block itself uses SiLU.
 """
 
+import warnings
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -112,8 +114,13 @@ def _weights(model: nn.Module, layer: nn.Module, cam_cls):
     cam_cls.get_cam_weights = wrapped
     try:
         model.eval()
-        with cam_cls(model, [layer]) as cam:
-            cam(input_tensor=_fixed_input(), targets=[ClassifierOutputTarget(0)])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with cam_cls(model, [layer]) as cam:
+                cam(input_tensor=_fixed_input(), targets=[ClassifierOutputTarget(0)])
+        captured["warned"] = any(
+            "second-order term is absent" in str(item.message) for item in caught
+        )
     finally:
         cam_cls.get_cam_weights = original
     return captured
@@ -138,6 +145,8 @@ def test_downstream_relu_and_leaky_relu_match_gradcam():
         grad, shapley = _pair(lambda activation=activation: _DownstreamActivationNet(activation), "conv")
         assert shapley["hvp"] is not None
         assert shapley["hvp"].abs().max().item() == 0.0
+        assert shapley["warned"]
+        assert not grad["warned"]
         assert_close(shapley["weights"], grad["weights"])
 
 
@@ -149,6 +158,7 @@ def test_downstream_tanh_and_silu_apply_half_hvp_correction():
         hvp = shapley["hvp"]
         assert hvp is not None
         assert hvp.abs().max().item() > 0.0
+        assert not shapley["warned"]
 
         expected = (shapley["grads"] - 0.5 * hvp).mean(dim=(2, 3))
         assert_close(shapley["weights"], expected)
@@ -164,4 +174,5 @@ def test_last_block_before_linear_head_has_no_second_order_term():
             "block",
         )
         assert shapley["hvp"] is None
+        assert shapley["warned"]
         assert_close(shapley["weights"], grad["weights"])
