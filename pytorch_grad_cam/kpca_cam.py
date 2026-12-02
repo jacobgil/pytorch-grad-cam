@@ -7,7 +7,8 @@ class KPCA_CAM(BaseCAM):
         super(KPCA_CAM, self).__init__(model,
                                        target_layers,
                                        reshape_transform,
-                                       uses_gradients=False)
+                                       uses_gradients=False,
+                                       uses_targets=False)
         self.kernel=kernel
         self.gamma=gamma
 

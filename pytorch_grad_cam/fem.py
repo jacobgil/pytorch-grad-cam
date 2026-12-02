@@ -12,7 +12,8 @@ class FEM(BaseCAM):
         super(FEM, self).__init__(model,
                                        target_layers,
                                        reshape_transform,
-                                       uses_gradients=False)
+                                       uses_gradients=False,
+                                       uses_targets=False)
         self.k = k
 
     def get_cam_image(self,
