@@ -1,8 +1,19 @@
 from typing import Callable, List, Optional, Tuple
+import warnings
+
 from pytorch_grad_cam.base_cam import BaseCAM
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 import torch
 import numpy as np
+
+_ABSENT_SECOND_ORDER_WARNING = (
+    "ShapleyCAM second-order term is absent, so these weights match Grad-CAM. "
+    "That happens when the score is piecewise-linear in the hooked activations: "
+    "ReLU or LeakyReLU still sits after the target layer, or the activation is "
+    "already inside the hooked block and only a linear head remains. A smooth "
+    "activation such as tanh or SiLU changes the weights only when it sits "
+    "after the target layer."
+)
 
 """
 Weights the activation maps using the gradient and Hessian-Vector product.
@@ -41,6 +52,11 @@ class ShapleyCAM(BaseCAM):
         else:
             if self.activations_and_grads.reshape_transform is not None:
                 hvp = self.activations_and_grads.reshape_transform(hvp)
+
+        # None and an all-zero tensor are the same user-visible failure.
+        # Checking only hvp.abs().max() misses the None case and raises.
+        if torch.count_nonzero(hvp) == 0:
+            warnings.warn(_ABSENT_SECOND_ORDER_WARNING, UserWarning, stacklevel=2)
 
         if self.activations_and_grads.reshape_transform is not None:
             activations = self.activations_and_grads.reshape_transform(activations)
