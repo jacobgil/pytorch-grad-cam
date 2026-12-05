@@ -20,6 +20,7 @@ class BaseCAM:
         uses_gradients: bool = True,
         tta_transforms: Optional[tta.Compose] = None,
         detach: bool = True,
+        uses_targets: bool = True,
     ) -> None:
         self.model = model
         self.model.eval()
@@ -37,6 +38,7 @@ class BaseCAM:
         self.reshape_transform = reshape_transform
         self.compute_input_gradient = compute_input_gradient
         self.uses_gradients = uses_gradients
+        self.uses_targets = uses_targets
         if tta_transforms is None:
             self.tta_transforms = tta.Compose(
                 [
@@ -97,7 +99,7 @@ class BaseCAM:
     def forward(
         self,
         input_tensor: torch.Tensor,
-        targets: Optional[List[torch.nn.Module]],
+        targets: Optional[List[torch.nn.Module]] = None,
         eigen_smooth: bool = False,
     ) -> np.ndarray:
         input_tensor = input_tensor.to(self.device)
@@ -107,7 +109,13 @@ class BaseCAM:
 
         self.outputs = outputs = self.activations_and_grads(input_tensor)
 
-        if targets is None:
+        if targets is None and self.uses_targets:
+            if not isinstance(outputs, torch.Tensor):
+                raise TypeError(
+                    "Expected model output to be a torch.Tensor when targets is None, "
+                    f"got {type(outputs).__name__}. Pass explicit targets or wrap "
+                    "the model to return a Tensor."
+                )
             target_categories = np.argmax(outputs.cpu().data.numpy(), axis=-1)
             targets = [ClassifierOutputTarget(category) for category in target_categories]
 
@@ -189,7 +197,7 @@ class BaseCAM:
     def forward_augmentation_smoothing(
         self,
         input_tensor: torch.Tensor,
-        targets: Optional[List[torch.nn.Module]],
+        targets: Optional[List[torch.nn.Module]] = None,
         eigen_smooth: bool = False,
     ) -> np.ndarray:
         cams = []
@@ -213,7 +221,7 @@ class BaseCAM:
     def __call__(
         self,
         input_tensor: torch.Tensor,
-        targets: Optional[List[torch.nn.Module]],
+        targets: Optional[List[torch.nn.Module]] = None,
         aug_smooth: bool = False,
         eigen_smooth: bool = False,
     ) -> np.ndarray:
