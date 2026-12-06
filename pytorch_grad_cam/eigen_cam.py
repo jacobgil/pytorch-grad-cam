@@ -10,7 +10,8 @@ class EigenCAM(BaseCAM):
         super(EigenCAM, self).__init__(model,
                                        target_layers,
                                        reshape_transform,
-                                       uses_gradients=False)
+                                       uses_gradients=False,
+                                       uses_targets=False)
 
     def get_cam_image(self,
                       input_tensor,
