@@ -60,8 +60,17 @@ class RemoveMostRelevantFirst:
     def __call__(self, input_tensor, mask):
         imputer = self.imputer
         if self.percentile != 'auto':
-            threshold = np.percentile(mask.cpu().numpy(), self.percentile)
-            binary_mask = np.float32(mask < threshold)
+            # Threshold the pixel ranks instead of the raw values, so that the
+            # requested fraction of pixels is removed even when the CAM has many
+            # equal values (e.g. the zeros left by the ReLU). Ties are broken at
+            # random, as in the reference ROAD implementation.
+            values = np.asarray(mask.cpu().numpy(), dtype=np.float64).ravel()
+            tie_breaker = torch.rand(values.shape[0]).numpy()
+            ranks = np.empty(values.shape[0])
+            ranks[np.lexsort((tie_breaker, values))] = np.arange(values.shape[0])
+            ranks = ranks.reshape(mask.shape)
+            threshold = np.percentile(ranks, self.percentile)
+            binary_mask = np.float32(ranks < threshold)
         else:
             _, binary_mask = cv2.threshold(
                 np.uint8(mask * 255), 0, 1, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
