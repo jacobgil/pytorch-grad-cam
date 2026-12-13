@@ -18,7 +18,10 @@ class AblationLayer(torch.nn.Module):
         projection = get_2d_projection(activations[None, :])[0, :]
         projection = np.abs(projection)
         projection = projection - projection.min()
-        projection = projection / projection.max()
+        peak = projection.max()
+        if peak == 0:
+            return np.zeros_like(projection, dtype=bool)
+        projection = projection / peak
         projection = projection > threshold
         return projection
 
@@ -42,8 +45,8 @@ class AblationLayer(torch.nn.Module):
         for channel in activations:
             normalized = np.abs(channel)
             normalized = normalized - normalized.min()
-            normalized = normalized / np.max(normalized)
-            score = (projection * normalized).sum() / normalized.sum()
+            total = normalized.sum()
+            score = (projection * normalized).sum() / total if total > 0 else 0.0
             scores.append(score)
         scores = np.float32(scores)
 
