@@ -31,3 +31,27 @@ jobs:
     - name: Test with pytest
       run: |
         pytest
+
+  distributions:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.11'
+    - name: Build and check distributions
+      run: |
+        python -m pip install build twine
+        python -m build
+        python -m twine check --strict dist/*.whl dist/*.tar.gz
+    - uses: actions/upload-artifact@v7
+      with:
+        name: grad-cam-distributions
+        path: |
+          dist/*.whl
+          dist/*.tar.gz
+        if-no-files-found: error
