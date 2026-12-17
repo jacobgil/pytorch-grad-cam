@@ -191,7 +191,6 @@ target_layers = [model.conv3]  # the last Conv1d layer
 with GradCAM(model=model, target_layers=target_layers) as cam:
     grayscale_cam = cam(input_tensor=signal_tensor, targets=targets)
 ```
-FullGrad doesn't support 1D signals yet.
 
 ----------
 

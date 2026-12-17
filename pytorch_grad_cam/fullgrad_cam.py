@@ -15,13 +15,18 @@ class FullGrad(BaseCAM):
             print(
                 "Warning: target_layers is ignored in FullGrad. All bias layers will be used instead")
 
-        def layer_with_2D_bias(layer):
-            bias_target_layers = [torch.nn.Conv2d, torch.nn.BatchNorm2d]
+        def layer_with_bias(layer):
+            bias_target_layers = [
+                torch.nn.Conv1d,
+                torch.nn.BatchNorm1d,
+                torch.nn.Conv2d,
+                torch.nn.BatchNorm2d,
+            ]
             if type(layer) in bias_target_layers and layer.bias is not None:
                 return True
             return False
         target_layers = find_layer_predicate_recursive(
-            model, layer_with_2D_bias)
+            model, layer_with_bias)
         super(
             FullGrad,
             self).__init__(
@@ -35,7 +40,7 @@ class FullGrad(BaseCAM):
     def get_bias_data(self, layer):
         # Borrowed from official paper impl:
         # https://github.com/idiap/fullgrad-saliency/blob/master/saliency/tensor_extractor.py#L47
-        if isinstance(layer, torch.nn.BatchNorm2d):
+        if isinstance(layer, (torch.nn.BatchNorm1d, torch.nn.BatchNorm2d)):
             bias = - (layer.running_mean * layer.weight
                       / torch.sqrt(layer.running_var + layer.eps)) + layer.bias
             return bias.data
@@ -63,7 +68,9 @@ class FullGrad(BaseCAM):
         # Loop over the saliency image from every layer
         assert(len(self.bias_data) == len(grads_list))
         for bias, grads in zip(self.bias_data, grads_list):
-            bias = bias[None, :, None, None]
+            if grads.ndim != input_tensor.ndim:
+                continue
+            bias = bias.reshape((1, -1) + (1,) * (grads.ndim - 2))
             # In the paper they take the absolute value,
             # but possibily taking only the positive gradients will work
             # better.
@@ -77,9 +84,10 @@ class FullGrad(BaseCAM):
             # Resize to a smaller image, since this method typically has a very large number of channels,
             # and then consumes a lot of memory
             cam_per_target_layer = scale_accross_batch_and_channels(
-                cam_per_target_layer, (target_size[0] // 8, target_size[1] // 8))
+                cam_per_target_layer,
+                tuple(max(1, size // 8) for size in target_size))
             cam_per_target_layer = get_2d_projection(cam_per_target_layer)
-            cam_per_target_layer = cam_per_target_layer[:, None, :, :]
+            cam_per_target_layer = cam_per_target_layer[:, None]
             cam_per_target_layer = scale_accross_batch_and_channels(
                 cam_per_target_layer,
                 target_size)

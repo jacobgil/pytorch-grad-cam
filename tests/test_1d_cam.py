@@ -8,6 +8,7 @@ from pytorch_grad_cam import (
     AblationCAM,
     EigenCAM,
     EigenGradCAM,
+    FullGrad,
     GradCAM,
     GradCAMElementWise,
     GradCAMPlusPlus,
@@ -38,7 +39,7 @@ class Tiny1DConvNet(nn.Module):
 @pytest.mark.parametrize("cam_cls", [
     GradCAM, HiResCAM, GradCAMElementWise, GradCAMPlusPlus, XGradCAM,
     LayerCAM, EigenCAM, EigenGradCAM, KPCA_CAM, FEM, ShapleyCAM,
-    ScoreCAM, AblationCAM])
+    ScoreCAM, AblationCAM, FullGrad])
 @pytest.mark.parametrize("stride", [1, 2])
 def test_cam_methods_support_1d_conv_layers(cam_cls, stride):
     model = Tiny1DConvNet(stride=stride).eval()
@@ -124,3 +125,75 @@ def test_ablation_cam_1d_batch_size_and_ratio():
         cam_ratio = cam(input_tensor=input_tensor, targets=None)
     assert cam_ratio.shape == (2, 50)
     assert np.all(np.isfinite(cam_ratio))
+
+
+@pytest.mark.parametrize("length", [50, 6])
+def test_fullgrad_1d_skips_flat_batchnorm_and_supports_eigen_smooth(length):
+    class Conv1dWithBatchNormNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = nn.Conv1d(2, 4, kernel_size=3, stride=2, padding=1)
+            self.bn_conv = nn.BatchNorm1d(4)
+            self.pool = nn.AdaptiveAvgPool1d(1)
+            self.fc1 = nn.Linear(4, 4)
+            self.bn_fc = nn.BatchNorm1d(4)
+            self.fc2 = nn.Linear(4, 2)
+
+        def forward(self, x):
+            x = torch.relu(self.bn_conv(self.conv(x)))
+            x = self.pool(x).flatten(1)
+            x = torch.relu(self.bn_fc(self.fc1(x)))
+            return self.fc2(x)
+
+    torch.manual_seed(0)
+    model = Conv1dWithBatchNormNet().eval()
+    input_tensor = torch.randn(2, 2, length)
+
+    for eigen_smooth in (False, True):
+        with FullGrad(model, []) as cam:
+            grayscale_cam = cam(
+                input_tensor=input_tensor,
+                targets=None,
+                eigen_smooth=eigen_smooth,
+            )
+        assert grayscale_cam.shape == (2, length)
+        assert np.all(np.isfinite(grayscale_cam))
+
+
+@pytest.mark.parametrize("use_batchnorm", [False, True])
+def test_fullgrad_1d_uses_conv_and_batchnorm_bias_gradients(use_batchnorm):
+    # Input is 0 on [30:35] and -2 elsewhere, so input * grad is 0 everywhere
+    # and only the conv or batchnorm bias term localizes the active region.
+    class BiasOnly1DNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = nn.Conv1d(1, 1, kernel_size=1, bias=not use_batchnorm)
+            self.bn = nn.BatchNorm1d(1) if use_batchnorm else nn.Identity()
+            self.pool = nn.AdaptiveAvgPool1d(1)
+            self.fc = nn.Linear(1, 2, bias=False)
+
+        def forward(self, x):
+            x = torch.relu(self.bn(self.conv(x)))
+            return self.fc(self.pool(x).flatten(1))
+
+    model = BiasOnly1DNet().eval()
+    with torch.no_grad():
+        model.conv.weight.fill_(1.0)
+        if use_batchnorm:
+            model.bn.weight.fill_(1.0)
+            model.bn.bias.fill_(0.0)
+            model.bn.running_mean.fill_(-1.0)
+            model.bn.running_var.fill_(1.0)
+        else:
+            model.conv.bias.fill_(1.0)
+        model.fc.weight.copy_(torch.tensor([[1.0], [-1.0]]))
+
+    input_tensor = torch.full((1, 1, 50), -2.0)
+    input_tensor[..., 30:35] = 0.0
+    expected = np.zeros(50, dtype=np.float32)
+    expected[30:35] = 1.0
+
+    with FullGrad(model, []) as cam:
+        grayscale_cam = cam(input_tensor=input_tensor, targets=None)
+
+    np.testing.assert_allclose(grayscale_cam[0], expected, atol=1e-3)
