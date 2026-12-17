@@ -184,6 +184,5 @@ def scale_accross_batch_and_channels(tensor, target_size):
     result = result.reshape(
         batch_size,
         channel_size,
-        target_size[1],
-        target_size[0])
+        *target_size[::-1])
     return result
