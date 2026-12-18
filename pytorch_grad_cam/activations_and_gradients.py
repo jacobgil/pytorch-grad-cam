@@ -49,19 +49,19 @@ class ActivationsAndGradients:
         return self.model(x)
 
     def clear(self):
-        # Explicitly detach tensors from the autograd graph
-        for a in self.activations:
-            if isinstance(a, torch.Tensor):
-                a.detach_()
-        for g in self.gradients:
-            if isinstance(g, torch.Tensor):
-                g.detach_()
-    
+        # Explicitly detach tensors from the autograd graph.
+        # Views (e.g. a gradient that flows back through global average
+        # pooling is an expand of the pooled gradient) can't be detached
+        # in-place, so for those we only drop our reference.
+        for t in self.activations + self.gradients:
+            if isinstance(t, torch.Tensor) and not t._is_view():
+                t.detach_()
+
         self.activations.clear()
         self.gradients.clear()
 
     def release(self):
-        self.clear()
         for handle in self.handles:
             handle.remove()
         self.handles.clear()
+        self.clear()
