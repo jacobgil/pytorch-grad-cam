@@ -356,20 +356,19 @@ You can control the batch size with
 
 ## Building release files
 
-After updating the version in `setup.py`, download the `grad-cam-distributions` artifact from the Tests workflow for the release commit in this repository. Extract the wheel and source distribution into an empty `dist/` directory.
-
-These commands build and check both files locally.
+After updating the version in `setup.py`, download the `grad-cam-distributions` artifact from the Tests workflow for the release commit in this repository. Extract the wheel and source distribution into an empty `dist/` directory, then check and upload them with Twine.
 
 ```sh
-python -m pip install build twine
-python -m build
+python -m pip install twine
 python -m twine check --strict dist/*.whl dist/*.tar.gz
+python -m twine upload dist/*.whl dist/*.tar.gz
 ```
 
-Maintainers can upload both verified release files to PyPI with Twine.
+To build the files locally instead of using the artifact, empty `dist/`, run the following commands, and then run the same `twine check` and `twine upload` commands.
 
 ```sh
-python -m twine upload dist/*.whl dist/*.tar.gz
+python -m pip install build
+python -m build
 ```
 
 ## Citation
