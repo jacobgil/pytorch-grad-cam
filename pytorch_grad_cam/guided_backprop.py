@@ -1,6 +1,5 @@
 import torch
 from torch.autograd import Function
-from pytorch_grad_cam.utils.find_layers import replace_all_layer_type_recursive
 
 
 class GuidedBackpropReLU(Function):
@@ -71,11 +70,21 @@ class GuidedBackpropReLUModel:
             pass
 
     def __call__(self, input_img, target_category=None):
-        replace_all_layer_type_recursive(self.model,
-                                         torch.nn.ReLU,
-                                         GuidedBackpropReLUasModule())
+        originals = []
+        guided_relu = GuidedBackpropReLUasModule()
+        try:
+            for parent in self.model.modules():
+                # named_children() skips duplicate references to a shared ReLU.
+                for name, layer in parent._modules.items():
+                    if isinstance(layer, torch.nn.ReLU):
+                        originals.append((parent, name, layer))
+                        parent._modules[name] = guided_relu
+            return self._guided_backprop(input_img, target_category)
+        finally:
+            for parent, name, layer in originals:
+                parent._modules[name] = layer
 
-
+    def _guided_backprop(self, input_img, target_category):
         input_img = input_img.to(self.device).detach().requires_grad_(True)
 
         output = self.forward(input_img)
@@ -94,9 +103,5 @@ class GuidedBackpropReLUModel:
         output = grads.cpu().numpy().transpose((0, 2, 3, 1))
         if batch_size == 1:
             output = output[0]
-
-        replace_all_layer_type_recursive(self.model,
-                                         GuidedBackpropReLUasModule,
-                                         torch.nn.ReLU())
 
         return output
