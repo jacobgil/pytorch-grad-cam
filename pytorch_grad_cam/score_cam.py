@@ -22,17 +22,14 @@ class ScoreCAM(BaseCAM):
                         grads):
         with torch.no_grad():
             activation_tensor = torch.from_numpy(activations).to(self.device)
-            if activation_tensor.ndim == 3:
-                upsampled = torch.nn.functional.interpolate(
-                    activation_tensor,
-                    size=input_tensor.shape[-1],
-                    mode="linear",
-                    align_corners=True,
-                )
-            else:
-                upsample = torch.nn.UpsamplingBilinear2d(
-                    size=input_tensor.shape[-2:])
-                upsampled = upsample(activation_tensor)
+            # 1D signals, 2D images and 3D volumes.
+            mode = {3: "linear", 4: "bilinear", 5: "trilinear"}[activation_tensor.ndim]
+            upsampled = torch.nn.functional.interpolate(
+                activation_tensor,
+                size=input_tensor.shape[2:],
+                mode=mode,
+                align_corners=True,
+            )
 
             dims = tuple(range(2, upsampled.ndim))
             maxs = upsampled.amax(dim=dims, keepdim=True)
