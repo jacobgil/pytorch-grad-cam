@@ -53,7 +53,10 @@ class AblationLayer(torch.nn.Module):
                                               ratio_channels_to_ablate)]
         low_score_indices = indices[: int(
             len(indices) * ratio_channels_to_ablate)]
-        self.indices = np.int32(high_score_indices + low_score_indices)
+        # The two groups overlap when the ratio is above 0.5, and every
+        # channel has to be ablated only once.
+        self.indices = np.int32(
+            list(dict.fromkeys(high_score_indices + low_score_indices)))
         return self.indices
 
     def set_next_batch(
