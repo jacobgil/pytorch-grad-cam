@@ -2,6 +2,15 @@ import numpy as np
 from sklearn.decomposition import KernelPCA
 
 
+def _orient_like_channel_sum(projection, activations):
+    # The projection has zero mean, so this is its covariance with the channel sum.
+    agreement = projection @ activations.sum(axis=0).reshape(-1)
+    if agreement < 0 or (
+            agreement == 0 and abs(projection.min()) > abs(projection.max())):
+        return -projection
+    return projection
+
+
 def get_2d_projection(activation_batch):
     """ Project every item of the batch onto its first principal component.
 
@@ -29,11 +38,7 @@ def get_2d_projection(activation_batch):
             reshaped_activations.mean(axis=0)
         U, S, VT = np.linalg.svd(reshaped_activations, full_matrices=True)
         projection = reshaped_activations @ VT[0, :]
-        # The projection has zero mean, so this is its covariance with the channel sum.
-        agreement = projection @ activations.sum(axis=0).reshape(-1)
-        if agreement < 0 or (
-                agreement == 0 and abs(projection.min()) > abs(projection.max())):
-            projection = -projection
+        projection = _orient_like_channel_sum(projection, activations)
         projection = projection.reshape(activations.shape[1:])
         projections.append(projection)
     return np.float32(projections)
@@ -50,7 +55,8 @@ def get_2d_projection_kernel(activation_batch, kernel='sigmoid', gamma=None):
             reshaped_activations.mean(axis=0)
         # Apply Kernel PCA
         kpca = KernelPCA(n_components=1, kernel=kernel, gamma=gamma)
-        projection = kpca.fit_transform(reshaped_activations)
+        projection = kpca.fit_transform(reshaped_activations)[:, 0]
+        projection = _orient_like_channel_sum(projection, activations)
         projection = projection.reshape(activations.shape[1:])
         projections.append(projection)
     return np.float32(projections)
