@@ -6,6 +6,8 @@ class ActivationsAndGradients:
     def __init__(self, model, target_layers, reshape_transform, detach=True):
         self.model = model
         self.gradients = []
+        # The layer that every item of self.gradients belongs to.
+        self.gradient_layers = []
         self.activations = []
         self.reshape_transform = reshape_transform
         self.detach = detach
@@ -40,11 +42,13 @@ class ActivationsAndGradients:
                 self.gradients = [grad.cpu().detach()] + self.gradients
             else:
                 self.gradients = [grad] + self.gradients
+            self.gradient_layers = [module] + self.gradient_layers
 
         output.register_hook(_store_grad)
 
     def __call__(self, x):
         self.gradients = []
+        self.gradient_layers = []
         self.activations = []
         return self.model(x)
 
@@ -59,6 +63,7 @@ class ActivationsAndGradients:
     
         self.activations.clear()
         self.gradients.clear()
+        self.gradient_layers.clear()
 
     def release(self):
         self.clear()

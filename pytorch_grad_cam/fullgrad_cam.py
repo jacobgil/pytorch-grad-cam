@@ -61,8 +61,13 @@ class FullGrad(BaseCAM):
         cam_per_target_layer.append(gradient_multiplied_input)
 
         # Loop over the saliency image from every layer
-        assert(len(self.bias_data) == len(grads_list))
-        for bias, grads in zip(self.bias_data, grads_list):
+        # The gradients come in execution order, and only for layers that
+        # contribute to the output (e.g. not for the auxiliary classifiers of
+        # Inception in eval mode), so look up the bias by layer.
+        bias_per_layer = dict(zip(self.target_layers, self.bias_data))
+        gradient_layers = self.activations_and_grads.gradient_layers
+        for layer, grads in zip(gradient_layers, grads_list):
+            bias = bias_per_layer[layer]
             bias = bias[None, :, None, None]
             # In the paper they take the absolute value,
             # but possibily taking only the positive gradients will work
