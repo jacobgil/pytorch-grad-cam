@@ -22,7 +22,10 @@ class FinerCAM:
         self.compute_input_gradient = self.base_cam.compute_input_gradient
         self.uses_gradients = self.base_cam.uses_gradients
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args, aug_smooth: bool = False, **kwargs):
+        # Smooth the CAM result with test time augmentation
+        if aug_smooth:
+            return self.forward_augmentation_smoothing(*args, **kwargs)
         return self.forward(*args, **kwargs)
 
     def __enter__(self):
@@ -44,6 +47,22 @@ class FinerCAM:
             self.base_cam.activations_and_grads.release()
         except Exception:
             pass
+
+    def forward_augmentation_smoothing(
+        self, input_tensor: torch.Tensor, *args, **kwargs
+    ) -> np.ndarray:
+        # Mirrors BaseCAM.forward_augmentation_smoothing, and passes the
+        # FinerCAM arguments (alpha, comparison_categories, ...) through.
+        cams = []
+        for transform in self.base_cam.tta_transforms:
+            augmented_tensor = transform.augment_image(input_tensor)
+            cam = self.forward(augmented_tensor, *args, **kwargs)
+
+            # The ttach library expects a tensor of size BxCxHxW
+            cam = transform.deaugment_mask(torch.from_numpy(cam[:, None]))
+            cams.append(cam[:, 0].numpy())
+
+        return np.mean(np.float32(cams), axis=0)
 
     def forward(
         self,
