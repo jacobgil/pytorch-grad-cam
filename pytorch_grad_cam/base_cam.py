@@ -77,6 +77,10 @@ class BaseCAM:
     ) -> np.ndarray:
         weights = self.get_cam_weights(input_tensor, target_layer, targets, activations, grads)
         if isinstance(activations, torch.Tensor):
+            # Activations that are kept attached to the graph (detach=False)
+            # are stored without the reshape transform, so apply it here.
+            if self.reshape_transform is not None:
+                activations = self.reshape_transform(activations)
             activations = activations.cpu().detach().numpy()
         # 1D conv
         if len(activations.shape) == 3:
