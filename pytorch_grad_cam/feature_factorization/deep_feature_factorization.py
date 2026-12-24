@@ -13,7 +13,8 @@ def dff(activations: np.ndarray, n_components: int = 5):
     :param activations: A numpy array of shape batch x channels x height x width
     :param n_components: The number of components for the non negative matrix factorization
     :returns: A tuple of the concepts (a numpy array with shape channels x components),
-              and the explanation heatmaps (a numpy arary with shape batch x height x width)
+              and the explanation heatmaps (a numpy arary with shape batch x components x height x width).
+              The maximum of every component's heatmaps over the batch is 1.
     """
 
     batch_size, channels, h, w = activations.shape
@@ -27,6 +28,13 @@ def dff(activations: np.ndarray, n_components: int = 5):
     model = NMF(n_components=n_components, init='random', random_state=0)
     W = model.fit_transform(reshaped_activations)
     H = model.components_
+    # NMF only determines the product of W and H, not the scale of each of them.
+    # Scale every heatmap to a maximum of 1, so that a concept has the size of its
+    # activations at the peak of the heatmap, as a classifier expects.
+    scale = H.max(axis=1)
+    scale[scale == 0] = 1
+    W = W * scale
+    H = H / scale[:, None]
     concepts = W + offset[:, None]
     explanations = H.reshape(n_components, batch_size, h, w)
     explanations = explanations.transpose((1, 0, 2, 3))
