@@ -145,7 +145,9 @@ class AblationCAM(BaseCAM):
             weights = np.float32(weights)
             weights = weights.reshape(activations.shape[:2])
             original_scores = original_scores[:, None]
-            weights = (original_scores - weights) / original_scores
+            # Divide by the magnitude, so that a drop in the score stays
+            # positive when the score itself is negative.
+            weights = (original_scores - weights) / np.abs(original_scores)
         finally:
             # Replace the model back to the original state
             replace_layer_recursive(self.model, ablation_layer, target_layer)
