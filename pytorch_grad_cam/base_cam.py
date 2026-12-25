@@ -96,6 +96,17 @@ class BaseCAM:
             cam = weighted_activations.sum(axis=1)
         return cam
 
+    def get_default_targets(self, outputs: torch.Tensor) -> List[torch.nn.Module]:
+        """ Target the highest scoring category of every image. """
+        if not isinstance(outputs, torch.Tensor):
+            raise TypeError(
+                "Expected model output to be a torch.Tensor when targets is None, "
+                f"got {type(outputs).__name__}. Pass explicit targets or wrap "
+                "the model to return a Tensor."
+            )
+        target_categories = np.argmax(outputs.cpu().data.numpy(), axis=-1)
+        return [ClassifierOutputTarget(category) for category in target_categories]
+
     def forward(
         self,
         input_tensor: torch.Tensor,
@@ -110,14 +121,7 @@ class BaseCAM:
         self.outputs = outputs = self.activations_and_grads(input_tensor)
 
         if targets is None and self.uses_targets:
-            if not isinstance(outputs, torch.Tensor):
-                raise TypeError(
-                    "Expected model output to be a torch.Tensor when targets is None, "
-                    f"got {type(outputs).__name__}. Pass explicit targets or wrap "
-                    "the model to return a Tensor."
-                )
-            target_categories = np.argmax(outputs.cpu().data.numpy(), axis=-1)
-            targets = [ClassifierOutputTarget(category) for category in target_categories]
+            targets = self.get_default_targets(outputs)
 
         if self.uses_gradients:
             self.model.zero_grad()
@@ -200,6 +204,14 @@ class BaseCAM:
         targets: Optional[List[torch.nn.Module]] = None,
         eigen_smooth: bool = False,
     ) -> np.ndarray:
+        if targets is None and self.uses_targets:
+            # Pick the categories once, from the original images. An augmented
+            # image can have a different prediction, and averaging would then
+            # mix the CAMs of different categories.
+            with torch.no_grad():
+                outputs = self.activations_and_grads(input_tensor.to(self.device))
+            targets = self.get_default_targets(outputs)
+
         cams = []
         for transform in self.tta_transforms:
             augmented_tensor = transform.augment_image(input_tensor)
