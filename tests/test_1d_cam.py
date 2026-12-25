@@ -18,6 +18,7 @@ from pytorch_grad_cam import (
     ShapleyCAM,
     XGradCAM,
 )
+from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
 torch.manual_seed(0)
 
@@ -124,3 +125,20 @@ def test_ablation_cam_1d_batch_size_and_ratio():
         cam_ratio = cam(input_tensor=input_tensor, targets=None)
     assert cam_ratio.shape == (2, 50)
     assert np.all(np.isfinite(cam_ratio))
+
+
+@pytest.mark.parametrize("cam_cls", [GradCAM, ScoreCAM, AblationCAM, EigenCAM])
+def test_aug_smooth_1d_averages_over_flipped_and_scaled_signals(cam_cls):
+    model = Tiny1DConvNet().eval()
+    input_tensor = torch.randn(2, 1, 50)
+    targets = [ClassifierOutputTarget(0), ClassifierOutputTarget(1)]
+
+    with cam_cls(model, [model.conv]) as cam:
+        smoothed = cam(input_tensor=input_tensor, targets=targets, aug_smooth=True)
+        expected = []
+        for factor in [0.9, 1.0, 1.1]:
+            expected.append(cam(input_tensor=input_tensor * factor, targets=targets))
+            flipped = cam(input_tensor=input_tensor.flip(-1) * factor, targets=targets)
+            expected.append(flipped[:, ::-1])
+
+    np.testing.assert_allclose(smoothed, np.mean(expected, axis=0), atol=1e-5)
