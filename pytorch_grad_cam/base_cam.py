@@ -200,20 +200,25 @@ class BaseCAM:
         targets: Optional[List[torch.nn.Module]] = None,
         eigen_smooth: bool = False,
     ) -> np.ndarray:
+        # The ttach library expects a tensor of size BxCxHxW,
+        # so a 1D signal is treated as an image of height 1.
+        is_1d = input_tensor.ndim == 3
+        images = input_tensor.unsqueeze(2) if is_1d else input_tensor
+
         cams = []
         for transform in self.tta_transforms:
-            augmented_tensor = transform.augment_image(input_tensor)
+            augmented_tensor = transform.augment_image(images)
+            if is_1d:
+                augmented_tensor = augmented_tensor.squeeze(2)
             cam = self.forward(augmented_tensor, targets, eigen_smooth)
 
-            # The ttach library expects a tensor of size BxCxHxW
-            cam = cam[:, None, :, :]
-            cam = torch.from_numpy(cam)
-            cam = transform.deaugment_mask(cam)
+            mask = torch.from_numpy(cam[:, None])
+            if is_1d:
+                mask = mask.unsqueeze(2)
+            mask = transform.deaugment_mask(mask)
 
-            # Back to numpy float32, HxW
-            cam = cam.numpy()
-            cam = cam[:, 0, :, :]
-            cams.append(cam)
+            # Back to numpy float32, the shape of the CAM
+            cams.append(mask.numpy().reshape(cam.shape))
 
         cam = np.mean(np.float32(cams), axis=0)
         return cam
