@@ -49,14 +49,13 @@ class ActivationsAndGradients:
         return self.model(x)
 
     def clear(self):
-        # Explicitly detach tensors from the autograd graph
-        for a in self.activations:
-            if isinstance(a, torch.Tensor):
-                a.detach_()
-        for g in self.gradients:
-            if isinstance(g, torch.Tensor):
-                g.detach_()
-    
+        # Explicitly detach non-view tensors from the autograd graph; PyTorch
+        # forbids in-place detach_() on views (e.g., create_graph=True
+        # gradients returned as views in torch 2.16+).
+        for tensor in (*self.activations, *self.gradients):
+            if isinstance(tensor, torch.Tensor) and not tensor._is_view():
+                tensor.detach_()
+
         self.activations.clear()
         self.gradients.clear()
 
