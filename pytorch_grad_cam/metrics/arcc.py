@@ -8,21 +8,23 @@ from pytorch_grad_cam.metrics.road import ROADCombined
 
 def batch_pearson_coherency(A: np.ndarray, B: np.ndarray) -> np.ndarray:
     """Pearson correlation per map, with zero for a constant map on either side."""
-    def centered_unit_vectors(maps):
+    def centered_rows(maps):
         values = maps.reshape(maps.shape[0], -1).astype(np.float64)
-        # Subtracting a reference pixel first keeps constant maps exactly zero.
-        values -= values[:, :1]
+        # Subtract a reference pixel so constant maps are exactly zero. Copy
+        # just that column to avoid an overlapping in-place subtraction.
+        values -= values[:, :1].copy()
 
         # Scale before centering so even the smallest contrast has a representable mean.
-        peak = np.max(np.abs(values), axis=1, keepdims=True)
+        peak = np.maximum(values.max(axis=1, keepdims=True), -values.min(axis=1, keepdims=True))
         np.divide(values, peak, out=values, where=peak != 0)
         values -= values.mean(axis=1, keepdims=True)
-        norm = np.linalg.norm(values, axis=1, keepdims=True)
-        return np.divide(values, norm, out=values, where=norm != 0)
+        return values
 
-    a = centered_unit_vectors(A)
-    b = centered_unit_vectors(B)
-    rho = np.einsum("ij,ij->i", a, b)
+    a = centered_rows(A)
+    b = centered_rows(B)
+    dot = np.einsum("ij,ij->i", a, b)
+    norm = np.sqrt(np.einsum("ij,ij->i", a, a) * np.einsum("ij,ij->i", b, b))
+    rho = np.divide(dot, norm, out=np.zeros_like(dot), where=norm != 0)
     # As with NumPy's mean, integer and boolean maps promote to float64.
     dtype = np.result_type(A, B) if A.dtype.kind == B.dtype.kind == "f" else np.float64
     return np.clip(rho, -1, 1).astype(dtype, copy=False)
