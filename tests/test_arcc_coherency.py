@@ -23,6 +23,12 @@ def test_single_pixel_has_the_same_fallback_as_a_constant_map():
         np.testing.assert_array_equal(batch_pearson_coherency(maps, maps), [0, 0])
 
 
+def test_pearson_centers_the_smallest_nonzero_contrast():
+    tiny = np.array([[[0.0, np.nextafter(0.0, 1.0)]]])
+    descending = np.array([[[1.0, 0.0]]])
+    np.testing.assert_allclose(batch_pearson_coherency(tiny, descending), [-1.0])
+
+
 @pytest.mark.parametrize("dtype", [bool, np.uint8, np.int16])
 def test_pearson_accepts_binary_masks(dtype):
     mask = np.array([[[0, 1], [1, 0]]], dtype=dtype)

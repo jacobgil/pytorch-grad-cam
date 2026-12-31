@@ -12,11 +12,11 @@ def batch_pearson_coherency(A: np.ndarray, B: np.ndarray) -> np.ndarray:
         values = maps.reshape(maps.shape[0], -1).astype(np.float64)
         # Subtracting a reference pixel first keeps constant maps exactly zero.
         values -= values[:, :1]
-        values -= values.mean(axis=1, keepdims=True)
 
-        # Scale before squaring so even very small contrasts survive the norm.
+        # Scale before centering so even the smallest contrast has a representable mean.
         peak = np.max(np.abs(values), axis=1, keepdims=True)
         np.divide(values, peak, out=values, where=peak != 0)
+        values -= values.mean(axis=1, keepdims=True)
         norm = np.linalg.norm(values, axis=1, keepdims=True)
         return np.divide(values, norm, out=values, where=norm != 0)
 
