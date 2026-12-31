@@ -5,23 +5,28 @@ from typing import List, Callable
 from pytorch_grad_cam.base_cam import BaseCAM
 from pytorch_grad_cam.metrics.road import ROADCombined
 
+
 def batch_pearson_coherency(A: np.ndarray, B: np.ndarray) -> np.ndarray:
-    """
-    Computes Pearson correlation for a batch of matrices.
-    """
-    a = A.reshape(A.shape[0], -1)
-    b = B.reshape(B.shape[0], -1)
+    """Pearson correlation per map, with zero for a constant map on either side."""
+    def centered_unit_vectors(maps):
+        values = maps.reshape(maps.shape[0], -1).astype(np.float64)
+        # Subtracting a reference pixel first keeps constant maps exactly zero.
+        values -= values[:, :1]
+        values -= values.mean(axis=1, keepdims=True)
 
-    a_centered = a - a.mean(axis=1, keepdims=True)
-    b_centered = b - b.mean(axis=1, keepdims=True)
+        # Scale before squaring so even very small contrasts survive the norm.
+        peak = np.max(np.abs(values), axis=1, keepdims=True)
+        np.divide(values, peak, out=values, where=peak != 0)
+        norm = np.linalg.norm(values, axis=1, keepdims=True)
+        return np.divide(values, norm, out=values, where=norm != 0)
 
-    cov = (a_centered * b_centered).sum(axis=1) / (a.shape[1] - 1)
-    std_a = np.sqrt((a_centered**2).sum(axis=1) / (a.shape[1] - 1))
-    std_b = np.sqrt((b_centered**2).sum(axis=1) / (b.shape[1] - 1))
+    a = centered_unit_vectors(A)
+    b = centered_unit_vectors(B)
+    rho = np.einsum("ij,ij->i", a, b)
+    # As with NumPy's mean, integer and boolean maps promote to float64.
+    dtype = np.result_type(A, B) if A.dtype.kind == B.dtype.kind == "f" else np.float64
+    return np.clip(rho, -1, 1).astype(dtype, copy=False)
 
-    eps = 1e-8
-    rho = cov / (std_a * std_b + eps)
-    return rho
 
 class Complexity:
     """
